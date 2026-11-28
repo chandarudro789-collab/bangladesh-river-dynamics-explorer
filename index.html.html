@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#102a43" />
+  <title>Bangladesh River Dynamics Explorer</title>
+
+  <!-- Leaflet map library -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+
+  <!-- Turf.js: calculate lengths and polygon areas in the browser -->
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
+  <!-- Convert OpenStreetMap Overpass results to GeoJSON -->
+  <script src="https://unpkg.com/osmtogeojson@3.0.0/osmtogeojson.js"></script>
+
+  <style>
+    :root {
+      --navy: #102a43;
+      --navy-2: #173f5f;
+      --teal: #087e8b;
+      --teal-light: #e5f5f5;
+      --ink: #243b53;
+      --muted: #627d98;
+      --line: #d9e2ec;
+      --surface: #ffffff;
+      --background: #f3f6f9;
+      --gold: #e0a526;
+      --danger: #b42318;
+      --shadow: 0 8px 24px rgba(16, 42, 67, .08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--background); color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    header {
+      background: linear-gradient(115deg, var(--navy), var(--navy-2));
+      color: white; padding: 20px 26px; display: flex; align-items: center;
+      justify-content: space-between; gap: 20px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 13px; }
+    .brand-mark {
+      width: 44px; height: 44px; border-radius: 13px; display: grid;
+      place-items: center; background: rgba(255,255,255,.13); font-size: 23px;
+    }
+    h1 { font-size: clamp(20px, 3vw, 27px); margin: 0; letter-spacing: -.5px; }
+    .subtitle { color: #c8d9e8; font-size: 12px; margin-top: 5px; }
+    .header-tag {
+      border: 1px solid rgba(255,255,255,.28); border-radius: 30px;
+      padding: 8px 12px; color: #e6f1f7; font-size: 12px;
+    }
+    main { max-width: 1600px; margin: auto; padding: 20px; }
+    .intro {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 16px; margin-bottom: 17px; flex-wrap: wrap;
+    }
+    .intro h2 { margin: 0 0 5px; font-size: 20px; color: var(--navy); }
+    .intro p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; max-width: 760px; }
+    .status {
+      display: inline-flex; align-items: center; gap: 7px; background: #e8f5ee;
+      color: #176b43; border-radius: 30px; padding: 7px 11px; font-size: 11px; font-weight: 700;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #20a464; }
+    .layout { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 17px; align-items: start; }
+    .panel, .map-card, .stat-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow);
+    }
+    .panel { padding: 17px; }
+    .panel h3 { margin: 0 0 14px; font-size: 14px; color: var(--navy); }
+    .field { margin-bottom: 13px; }
+    label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+    select, input[type="text"], input[type="date"] {
+      width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 11px;
+      background: white; color: var(--ink); font: inherit; font-size: 13px; outline: none;
+    }
+    select:focus, input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(8,126,139,.1); }
+    .button {
+      border: 0; border-radius: 8px; padding: 10px 12px; font-weight: 700; font-size: 12px;
+      cursor: pointer; transition: .15s; width: 100%;
+    }
+    .button-primary { background: var(--teal); color: white; }
+    .button-primary:hover { background: #066a75; }
+    .button-secondary { background: #edf2f7; color: var(--navy); border: 1px solid var(--line); }
+    .button-secondary:hover { background: #e2eaf2; }
+    .button:disabled { opacity: .55; cursor: wait; }
+    .button-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .help { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 7px 0 0; }
+    .divider { border: 0; border-top: 1px solid #edf1f5; margin: 16px 0; }
+    .check-row { display: flex; align-items: center; gap: 8px; margin: 9px 0; font-size: 12px; color: var(--ink); }
+    .check-row input { accent-color: var(--teal); }
+    .main-column { min-width: 0; }
+    .map-card { overflow: hidden; }
+    .map-toolbar {
+      padding: 12px 15px; display: flex; justify-content: space-between; align-items: center;
+      gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line);
+    }
+    .map-title { font-weight: 750; font-size: 13px; color: var(--navy); }
+    .map-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .map-tools { display: flex; gap: 7px; flex-wrap: wrap; }
+    .small-button {
+      border: 1px solid var(--line); background: white; color: var(--ink); border-radius: 7px;
+      padding: 7px 9px; font-size: 11px; font-weight: 650; cursor: pointer;
+    }
+    #map { height: min(66vh, 680px); min-height: 430px; width: 100%; background: #dce8ed; }
+    .timebar { padding: 14px 16px 16px; border-top: 1px solid var(--line); }
+    .time-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .time-head strong { font-size: 12px; color: var(--navy); }
+    #yearValue { color: var(--teal); font-size: 16px; font-weight: 800; }
+    input[type="range"] { width: 100%; accent-color: var(--teal); margin: 12px 0 4px; }
+    .range-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; margin-top: 14px; }
+    .stat-card { padding: 13px 14px; min-width: 0; }
+    .stat-label { color: var(--muted); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+    .stat-value { color: var(--navy); font-size: 20px; font-weight: 800; margin-top: 7px; overflow-wrap: anywhere; }
+    .stat-note { color: var(--muted); font-size: 10px; margin-top: 3px; }
+    .lower-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 14px; margin-top: 14px; }
+    .info-card { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 15px; }
+    .info-card h3 { margin: 0 0 9px; color: var(--navy); font-size: 13px; }
+    .info-card p, .info-card li { color: var(--muted); font-size: 11px; line-height: 1.6; }
+    .info-card ul { padding-left: 17px; margin: 6px 0; }
+    #message {
+      display: none; margin-top: 10px; padding: 10px 11px; border-radius: 8px;
+      font-size: 11px; line-height: 1.5; background: #eef6fb; color: #24516b;
+    }
+    #message.error { display: block; background: #fff1f0; color: var(--danger); }
+    #message.show { display: block; }
+    .legend { background: white; padding: 9px 11px; border-radius: 8px; box-shadow: 0 1px 8px #0002; font-size: 11px; line-height: 1.7; }
+    .legend i { display: inline-block; width: 17px; height: 4px; margin-right: 6px; vertical-align: middle; }
+    footer { text-align: center; color: var(--muted); font-size: 10px; padding: 22px 10px 8px; }
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+      .panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+      .panel h3, .panel .full { grid-column: 1 / -1; }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 600px) {
+      main { padding: 12px; }
+      header { padding: 16px; }
+      .panel { display: block; }
+      #map { min-height: 390px; height: 55vh; }
+      .lower-grid { grid-template-columns: 1fr; }
+      .stats { gap: 8px; }
+      .stat-value { font-size: 17px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-mark">〰</div>
+      <div>
+        <h1>Bangladesh River Dynamics Explorer</h1>
+        <div class="subtitle">National river monitoring · Channel change · Erosion · Accretion</div>
+      </div>
+    </div>
+    <div class="header-tag">GEOSPATIAL ANALYTICS APPLICATION</div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <div>
+        <h2>Explore Bangladesh's changing river systems</h2>
+        <p>Explore river locations, view satellite basemaps, and load historical channel boundaries to compare river morphology through time. Select a river or search OpenStreetMap, then add your own processed GeoJSON layers.</p>
+      </div>
+      <div class="status"><span class="dot"></span> Prototype · Public data sources</div>
+    </section>
+
+    <div class="layout">
+      <aside class="panel">
+        <h3 class="full">River selection</h3>
+
+        <div class="field">
+          <label for="division">ADMINISTRATIVE DIVISION</label>
+          <select id="division">
+            <option value="">All divisions</option>
+            <option>Barishal</option><option>Chattogram</option><option>Dhaka</option>
+            <option>Khulna</option><option>Mymensingh</option><option>Rajshahi</option>
+            <option>Rangpur</option><option>Sylhet</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="district">DISTRICT (OPTIONAL FILTER)</label>
+          <input id="district" type="text" placeholder="e.g. Sunamganj, Kurigram" />
+        </div>
+        <div class="field full">
+          <label for="river">RIVER</label>
+          <input id="river" type="text" list="riverNames" placeholder="Type a river name, e.g. Jamuna" />
+          <datalist id="riverNames">
+            <option value="Arial Khan"><option value="Baleshwar"><option value="Bhairab">
+            <option value="Brahmaputra"><option value="Buriganga"><option value="Dharla">
+            <option value="Dhaleshwari"><option value="Dudhkumar"><option value="Feni">
+            <option value="Gorai"><option value="Halda"><option value="Jamuna">
+            <option value="Karnaphuli"><option value="Karatoya"><option value="Kobadak">
+            <option value="Kushiyara"><option value="Meghna"><option value="Padma">
+            <option value="Passur"><option value="Payra"><option value="Sangu">
+            <option value="Shitalakshya"><option value="Surma"><option value="Teesta">
+            <option value="Turag">
+          </datalist>
+          <p class="help">This is a starter search list, not a complete national river inventory. Search uses OpenStreetMap data when available.</p>
+        </div>
+        <div class="field full">
+          <button id="searchRiver" class="button button-primary">Find river on map</button>
+          <div id="message" role="status"></div>
+        </div>
+
+        <hr class="divider full" />
+        <h3 class="full">Satellite and map layers</h3>
+        <div class="field full">
+          <label for="satDate">NASA MODIS SATELLITE DATE</label>
+          <input id="satDate" type="date" value="2024-01-15" min="2000-02-24" />
+          <p class="help">NASA GIBS MODIS true-colour imagery is a regional context layer (approximately 250 m), not suitable for precise bankline measurement.</p>
+        </div>
+        <div class="field full">
+          <div class="check-row"><input type="checkbox" id="showSatellite" checked /><label for="showSatellite" style="margin:0">Show NASA satellite imagery</label></div>
+          <div class="check-row"><input type="checkbox" id="showOSM" checked /><label for="showOSM" style="margin:0">Show OpenStreetMap river/road basemap</label></div>
+        </div>
+
+        <hr class="divider full" />
+        <h3 class="full">Historical data layers</h3>
+        <div class="field full">
+          <label for="geoFiles">UPLOAD PROCESSED GEOJSON FILES</label>
+          <input id="geoFiles" type="file" accept=".geojson,.json,application/geo+json,application/json" multiple />
+          <p class="help">Upload annual water polygons, banklines, centerlines, erosion/accretion polygons, or char boundaries. Include a year in each filename, e.g. Jamuna_channel_2000.geojson.</p>
+        </div>
+        <div class="field full button-row">
+          <button id="clearLayers" class="button button-secondary">Clear overlays</button>
+          <button id="fitLayers" class="button button-secondary">Zoom to data</button>
+        </div>
+        <div class="field full">
+          <label for="layerSelect">LOADED LAYER</label>
+          <select id="layerSelect"><option value="">No GeoJSON uploaded</option></select>
+        </div>
+        <div class="field full">
+          <button id="downloadStats" class="button button-secondary">Download layer summary CSV</button>
+        </div>
+      </aside>
+
+      <section class="main-column">
+        <div class="map-card">
+          <div class="map-toolbar">
+            <div>
+              <div class="map-title" id="mapTitle">Bangladesh · National river overview</div>
+              <div class="map-meta" id="mapMeta">Select a river or upload historical channel data</div>
+            </div>
+            <div class="map-tools">
+              <button class="small-button" id="resetMap">Reset Bangladesh view</button>
+              <button class="small-button" id="fullscreen">Fullscreen map</button>
+            </div>
+          </div>
+          <div id="map" aria-label="Interactive map of Bangladesh"></div>
+          <div class="timebar">
+            <div class="time-head">
+              <strong>Historical year selector</strong>
+              <span id="yearValue">2024</span>
+            </div>
+            <input type="range" id="yearSlider" min="1984" max="2026" value="2024" step="1" />
+            <div class="range-labels"><span>1984</span><span>2000</span><span>2010</span><span>2020</span><span>2026</span></div>
+            <p class="help">The slider filters uploaded GeoJSON layers whose filenames contain a four-digit year. It does not create historical imagery by itself.</p>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="stat-card"><div class="stat-label">Loaded features</div><div class="stat-value" id="featureCount">0</div><div class="stat-note">In selected layer</div></div>
+          <div class="stat-card"><div class="stat-label">Mapped area</div><div class="stat-value" id="areaValue">—</div><div class="stat-note">For polygon features</div></div>
+          <div class="stat-card"><div class="stat-label">Mapped length</div><div class="stat-value" id="lengthValue">—</div><div class="stat-note">For line features</div></div>
+          <div class="stat-card"><div class="stat-label">Selected year</div><div class="stat-value" id="statYear">2024</div><div class="stat-note">Historical layer filter</div></div>
+        </div>
+
+        <div class="lower-grid">
+          <div class="info-card">
+            <h3>How to use historical river data</h3>
+            <ul>
+              <li>Process annual or seasonal water masks in Google Earth Engine using Landsat or Sentinel-2.</li>
+              <li>Export channel polygons and centerlines as GeoJSON, with a year and river name in the filename.</li>
+              <li>Upload multiple years here, then use the year slider and layer selector to inspect changes.</li>
+              <li>For valid erosion and accretion rates, compare geometries from consistent seasons and matched river reaches.</li>
+            </ul>
+          </div>
+          <div class="info-card">
+            <h3>Data and attribution</h3>
+            <p><strong>Satellite basemap:</strong> NASA EOSDIS Global Imagery Browse Services (GIBS), MODIS Terra corrected reflectance true colour.</p>
+            <p><strong>Reference map:</strong> © OpenStreetMap contributors.</p>
+            <p><strong>River search:</strong> OpenStreetMap Overpass API. Coverage and naming may be incomplete.</p>
+            <p><strong>Analysis layers:</strong> supplied by the user. This prototype does not claim to provide official BWDB river geometry or measured hydrological statistics.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+    <footer>Bangladesh River Dynamics Explorer · Research prototype · Verify all river geometries and derived measurements before publication.</footer>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <script>
+    // ------------------------------------------------------------
+    // 1. MAP INITIALIZATION
+    // ------------------------------------------------------------
+    const map = L.map('map', { preferCanvas: true }).setView([23.8, 90.3], 7);
+
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    function nasaUrl(date) {
+      return 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/' +
+        'MODIS_Terra_CorrectedReflectance_TrueColor/default/' +
+        date + '/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg';
+    }
+
+    let satellite = L.tileLayer(nasaUrl(document.getElementById('satDate').value), {
+      maxZoom: 9, opacity: 0.78,
+      attribution: '&copy; NASA EOSDIS GIBS'
+    }).addTo(map);
+
+    const uploadedLayers = [];
+    let activeGeoJson = null;
+    let activeLayerName = '';
+    let searchLayer = null;
+    let currentRiver = '';
+
+    // ------------------------------------------------------------
+    // 2. MAP LEGEND
+    // ------------------------------------------------------------
+    const legend = L.control({ position: 'bottomleft' });
+    legend.onAdd = function() {
+      const div = L.DomUtil.create('div', 'legend');
+      div.innerHTML =
+        '<strong>Map symbology</strong><br>' +
+        '<i style="background:#087e8b"></i> River / channel line<br>' +
+        '<i style="background:#e0a526"></i> Uploaded polygon / area<br>' +
+        '<i style="background:#b42318"></i> Search result';
+      return div;
+    };
+    legend.addTo(map);
+
+    // ------------------------------------------------------------
+    // 3. UI HELPERS
+    // ------------------------------------------------------------
+    const $ = id => document.getElementById(id);
+
+    function showMessage(text, isError = false) {
+      const box = $('message');
+      box.textContent = text;
+      box.className = isError ? 'error' : 'show';
+    }
+    function clearMessage() {
+      $('message').textContent = '';
+      $('message').className = '';
+    }
+    function safeName(value) {
+      return String(value || '').replace(/[<>&"]/g, '');
+    }
+    function layerStyle(feature) {
+      const geom = feature && feature.geometry ? feature.geometry.type : '';
+      if (geom.includes('Polygon')) {
+        return { color: '#d18b00', weight: 1.5, fillColor: '#e8b94f', fillOpacity: 0.24 };
+      }
+      return { color: '#087e8b', weight: 2.5, opacity: 0.9 };
+    }
+
+    // ------------------------------------------------------------
+    // 4. OPENSTREETMAP RIVER SEARCH
+    // Uses Overpass API. This is a best-effort lookup, not a
+    // complete or authoritative national river inventory.
+    // ------------------------------------------------------------
+    async function findRiver() {
+      clearMessage();
+      const river = $('river').value.trim();
+      if (!river) {
+        showMessage('Enter a river name first, for example Jamuna or Surma.', true);
+        return;
+      }
+
+      const button = $('searchRiver');
+      button.disabled = true;
+      button.textContent = 'Searching OpenStreetMap...';
+      currentRiver = river;
+
+      try {
+        const escaped = river.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        const query = '[out:json][timeout:35];' +
+          '(way["waterway"~"river|stream"]["name"~"^' + escaped + '$",i](6,20,87,93);' +
+          'relation["waterway"~"river|stream"]["name"~"^' + escaped + '$",i](6,20,87,93););' +
+          'out body;>;out skel qt;';
+
+        const endpoints = [
+          'https://overpass-api.de/api/interpreter',
+          'https://overpass.kumi.systems/api/interpreter'
+        ];
+        let response = null;
+        let lastError = null;
+
+        for (const endpoint of endpoints) {
+          try {
+            response = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+              body: 'data=' + encodeURIComponent(query)
+            });
+            if (response.ok) break;
+            lastError = new Error('Overpass returned HTTP ' + response.status);
+            response = null;
+          } catch (error) {
+            lastError = error;
+            response = null;
+          }
+        }
+        if (!response) throw lastError || new Error('Could not connect to Overpass API.');
+
+        const osmData = await response.json();
+        const geojson = osmtogeojson(osmData);
+        if (!geojson.features || geojson.features.length === 0) {
+          throw new Error('No mapped river feature found for "' + river + '". Try another spelling or upload a river GeoJSON file.');
+        }
+
+        if (searchLayer) map.removeLayer(searchLayer);
+        searchLayer = L.geoJSON(geojson, {
+          style: { color: '#c0392b', weight: 3.5, opacity: 0.95 },
+          pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+            radius: 4, color: '#c0392b', fillColor: '#fff', fillOpacity: 1
+          }),
+          onEachFeature: (feature, layer) => {
+            const name = safeName(feature.properties && feature.properties.name || river);
+            const type = safeName(feature.geometry && feature.geometry.type || 'feature');
+            layer.bindPopup('<strong>' + name + '</strong><br>OpenStreetMap feature: ' + type);
+          }
+        }).addTo(map);
+
+        const bounds = searchLayer.getBounds();
+        if (bounds.isValid()) map.fitBounds(bounds.pad(0.12), { maxZoom: 13 });
+        $('mapTitle').textContent = river + ' River · OpenStreetMap features';
+        $('mapMeta').textContent = geojson.features.length + ' mapped feature(s) returned by OpenStreetMap';
+        showMessage('River features loaded from OpenStreetMap. Coverage may be incomplete; use an official river dataset for authoritative analysis.');
+      } catch (error) {
+        showMessage(error.message || 'River search failed. Please try again later.', true);
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Find river on map';
+      }
+    }
+
+    $('searchRiver').addEventListener('click', findRiver);
+    $('river').addEventListener('keydown', event => {
+      if (event.key === 'Enter') findRiver();
+    });
+
+    // ------------------------------------------------------------
+    // 5. NASA GIBS DATE AND VISIBILITY
+    // MODIS imagery is for broad visual context only.
+    // ------------------------------------------------------------
+    function updateSatellite() {
+      const date = $('satDate').value;
+      if (!date) return;
+      map.removeLayer(satellite);
+      satellite = L.tileLayer(nasaUrl(date), {
+        maxZoom: 9, opacity: 0.78,
+        attribution: '&copy; NASA EOSDIS GIBS'
+      });
+      if ($('showSatellite').checked) satellite.addTo(map);
+    }
+    $('satDate').addEventListener('change', updateSatellite);
+    $('showSatellite').addEventListener('change', () => {
+      if ($('showSatellite').checked) satellite.addTo(map);
+      else map.removeLayer(satellite);
+    });
+    $('showOSM').addEventListener('change', () => {
+      if ($('showOSM').checked) osm.addTo(map);
+      else map.removeLayer(osm);
+    });
+
+    // ------------------------------------------------------------
+    // 6. LOAD USER-PROCESSED GEOJSON FILES
+    // Suggested filenames: Jamuna_channel_2000.geojson,
+    // Jamuna_channel_2010.geojson, Jamuna_channel_2020.geojson
+    // ------------------------------------------------------------
+    $('geoFiles').addEventListener('change', async event => {
+      const files = Array.from(event.target.files || []);
+      if (!files.length) return;
+
+      let added = 0;
+      for (const file of files) {
+        try {
+          const text = await file.text();
+          const geojson = JSON.parse(text);
+          if (!geojson || !['FeatureCollection', 'Feature'].includes(geojson.type)) {
+            throw new Error('File is not a GeoJSON Feature or FeatureCollection.');
+          }
+          const collection = geojson.type === 'Feature' ?
+            { type: 'FeatureCollection', features: [geojson] } : geojson;
+
+          const layer = L.geoJSON(collection, {
+            style: layerStyle,
+            pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+              radius: 4, color: '#087e8b', fillColor: '#e5f5f5', fillOpacity: 0.9
+            }),
+            onEachFeature: (feature, leafletLayer) => {
+              const props = feature.properties || {};
+              const lines = Object.entries(props).slice(0, 12)
+                .map(([k, v]) => '<b>' + safeName(k) + ':</b> ' + safeName(v)).join('<br>');
+              if (lines) leafletLayer.bindPopup(lines);
+            }
+          });
+
+          const yearMatch = file.name.match(/(?:19|20)\d{2}/);
+          const year = yearMatch ? Number(yearMatch[0]) : null;
+          uploadedLayers.push({
+            name: file.name, year, geojson: collection, layer,
+            featureCount: collection.features.length
+          });
+          added++;
+        } catch (error) {
+          console.error('Could not load ' + file.name, error);
+          showMessage('Could not load ' + file.name + ': ' + error.message, true);
+        }
+      }
+
+      refreshLayerSelector();
+      if (added) {
+        showMessage(added + ' GeoJSON file(s) loaded. Choose a layer and year to display it.');
+        if (uploadedLayers.length) {
+          $('layerSelect').value = String(uploadedLayers.length - 1);
+          displaySelectedLayer();
+        }
+      }
+      event.target.value = '';
+    });
+
+    function refreshLayerSelector() {
+      const select = $('layerSelect');
+      select.innerHTML = '';
+      if (!uploadedLayers.length) {
+        select.add(new Option('No GeoJSON uploaded', ''));
+        return;
+      }
+      uploadedLayers.forEach((item, index) => {
+        select.add(new Option(item.name + (item.year ? ' (' + item.year + ')' : ''), String(index)));
+      });
+    }
+
+    function displaySelectedLayer() {
+      if (activeGeoJson) map.removeLayer(activeGeoJson);
+      const index = $('layerSelect').value;
+      if (index === '' || !uploadedLayers[Number(index)]) {
+        activeGeoJson = null;
+        activeLayerName = '';
+        updateStats(null);
+        return;
+      }
+
+      const item = uploadedLayers[Number(index)];
+      const selectedYear = Number($('yearSlider').value);
+      if (item.year && item.year !== selectedYear) {
+        showMessage('Selected file is from ' + item.year + '. Move the year slider to ' + item.year + ' to display it.');
+        updateStats(null);
+        activeGeoJson = null;
+        return;
+      }
+
+      activeGeoJson = item.layer;
+      activeLayerName = item.name;
+      activeGeoJson.addTo(map);
+      $('mapTitle').textContent = item.name;
+      $('mapMeta').textContent = item.featureCount + ' feature(s) · ' + (item.year || 'Year not detected');
+      updateStats(item.geojson);
+      clearMessage();
+    }
+
+    $('layerSelect').addEventListener('change', displaySelectedLayer);
+
+    // ------------------------------------------------------------
+    // 7. YEAR SLIDER
+    // The slider filters local uploaded GeoJSON files by year.
+    // It does not fetch or generate satellite analysis.
+    // ------------------------------------------------------------
+    $('yearSlider').addEventListener('input', () => {
+      const year = Number($('yearSlider').value);
+      $('yearValue').textContent = year;
+      $('statYear').textContent = year;
+      if ($('layerSelect').value !== '') displaySelectedLayer();
+    });
+
+    // ------------------------------------------------------------
+    // 8. BASIC GEOSPATIAL STATISTICS FROM SELECTED GEOJSON
+    // Area and length are computed from uploaded geometries.
+    // These are mapped feature totals, not automatically
+    // interpreted as erosion/accretion measurements.
+    // ------------------------------------------------------------
+    function updateStats(geojson) {
+      if (!geojson) {
+        $('featureCount').textContent = '0';
+        $('areaValue').textContent = '—';
+        $('lengthValue').textContent = '—';
+        return;
+      }
+
+      const features = geojson.type === 'Feature' ? [geojson] : (geojson.features || []);
+      let areaSqKm = 0;
+      let lengthKm = 0;
+
+      features.forEach(feature => {
+        if (!feature.geometry) return;
+        const type = feature.geometry.type;
+        try {
+          if (type.includes('Polygon')) areaSqKm += turf.area(feature) / 1e6;
+          else if (type.includes('LineString')) lengthKm += turf.length(feature, { units: 'kilometers' });
+          else if (type === 'GeometryCollection') {
+            // Geometry collections are not included in this simple summary.
+          }
+        } catch (error) {
+          console.warn('Could not calculate feature measurement', error);
+        }
+      });
+
+      $('featureCount').textContent = features.length.toLocaleString();
+      $('areaValue').textContent = areaSqKm > 0 ? areaSqKm.toFixed(2) + ' km²' : '—';
+      $('lengthValue').textContent = lengthKm > 0 ? lengthKm.toFixed(2) + ' km' : '—';
+    }
+
+    // ------------------------------------------------------------
+    // 9. EXPORT SUMMARY CSV
+    // ------------------------------------------------------------
+    $('downloadStats').addEventListener('click', () => {
+      const index = $('layerSelect').value;
+      if (index === '' || !uploadedLayers[Number(index)]) {
+        showMessage('Upload and select a GeoJSON layer before exporting its summary.', true);
+        return;
+      }
+      const item = uploadedLayers[Number(index)];
+      const features = item.geojson.features || [];
+      let area = 0, length = 0;
+      features.forEach(feature => {
+        if (!feature.geometry) return;
+        try {
+          if (feature.geometry.type.includes('Polygon')) area += turf.area(feature) / 1e6;
+          else if (feature.geometry.type.includes('LineString')) length += turf.length(feature, { units: 'kilometers' });
+        } catch (e) {}
+      });
+      const rows = [
+        ['layer_name', 'year', 'feature_count', 'polygon_area_km2', 'line_length_km'],
+        [item.name, item.year || '', features.length, area.toFixed(4), length.toFixed(4)]
+      ];
+      const csv = rows.map(row => row.map(value => '"' + String(value).replace(/"/g, '""') + '"').join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.name.replace(/\.[^.]+$/, '') + '_summary.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // ------------------------------------------------------------
+    // 10. MAP CONTROLS
+    // ------------------------------------------------------------
+    $('clearLayers').addEventListener('click', () => {
+      uploadedLayers.forEach(item => map.removeLayer(item.layer));
+      uploadedLayers.length = 0;
+      activeGeoJson = null;
+      activeLayerName = '';
+      refreshLayerSelector();
+      updateStats(null);
+      $('mapTitle').textContent = currentRiver ? currentRiver + ' River' : 'Bangladesh · National river overview';
+      $('mapMeta').textContent = 'Uploaded GeoJSON overlays cleared';
+      showMessage('Uploaded GeoJSON overlays cleared.');
+    });
+
+    $('fitLayers').addEventListener('click', () => {
+      const groups = [];
+      if (activeGeoJson) groups.push(activeGeoJson);
+      if (searchLayer) groups.push(searchLayer);
+      if (!groups.length) {
+        showMessage('No active river or GeoJSON layer to zoom to.', true);
+        return;
+      }
+      const group = L.featureGroup(groups);
+      const bounds = group.getBounds();
+      if (bounds.isValid()) map.fitBounds(bounds.pad(0.12));
+    });
+
+    $('resetMap').addEventListener('click', () => {
+      map.setView([23.8, 90.3], 7);
+      $('mapTitle').textContent = 'Bangladesh · National river overview';
+      $('mapMeta').textContent = 'Select a river or upload historical channel data';
+    });
+
+    $('fullscreen').addEventListener('click', () => {
+      const el = $('map');
+      if (el.requestFullscreen) el.requestFullscreen();
+      else showMessage('Fullscreen is not supported by this browser.', true);
+      setTimeout(() => map.invalidateSize(), 300);
+    });
+
+    // Initial stats and responsive map sizing
+    $('statYear').textContent = $('yearSlider').value;
+    window.addEventListener('resize', () => map.invalidateSize());
+    setTimeout(() => map.invalidateSize(), 250);
+  </script>
+</body>
+</html>
